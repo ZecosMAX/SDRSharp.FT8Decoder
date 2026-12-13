@@ -1,3 +1,4 @@
+// OpenAI Codex helped implement reception logging and CSV formatting.
 using SDRSharp.FT8Decoder.Decoder;
 using System.Globalization;
 

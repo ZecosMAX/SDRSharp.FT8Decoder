@@ -12,6 +12,10 @@
 
 <!-- For decoding changes, compare the same recording before and after. For UI changes, include screenshots with sample station data. -->
 
+## AI usage disclosure
+
+<!-- If you used AI tools, name them, describe which parts of the change they helped with, and explain how you checked the results. Otherwise, write "None". -->
+
 ## Compatibility and documentation
 
 <!-- Describe any impact on existing CSV logs, saved station settings, or cached grids. Mention any upgrade steps or documentation changes. -->

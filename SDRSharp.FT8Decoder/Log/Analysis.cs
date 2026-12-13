@@ -1,3 +1,4 @@
+// OpenAI Codex generated the initial distribution calculations and log query parser.
 using System.Globalization;
 using System.Text;
 

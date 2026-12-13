@@ -1,3 +1,4 @@
+// OpenAI Codex generated the initial implementation of the Statistics window.
 using SDRSharp.Common;
 using SDRSharp.FT8Decoder.Log;
 using System.Globalization;

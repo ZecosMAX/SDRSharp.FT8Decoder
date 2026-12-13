@@ -1,3 +1,4 @@
+// OpenAI Codex generated the initial timeline and range selection controls.
 using SDRSharp.FT8Decoder.Log;
 using System.Globalization;
 

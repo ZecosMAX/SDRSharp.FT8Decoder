@@ -1,3 +1,4 @@
+// OpenAI Codex helped implement FT8 signal detection and measurement.
 using static SDRSharp.FT8Decoder.Decoder.Spectrum;
 
 namespace SDRSharp.FT8Decoder.Decoder;

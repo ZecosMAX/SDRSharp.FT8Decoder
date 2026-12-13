@@ -1,3 +1,4 @@
+// OpenAI Codex generated the initial offline test suite and synthetic signal generator.
 using System.Diagnostics;
 using System.Globalization;
 using SDRSharp.FT8Decoder.Decoder;

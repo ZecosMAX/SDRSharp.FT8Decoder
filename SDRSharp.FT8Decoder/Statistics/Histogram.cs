@@ -1,3 +1,4 @@
+// OpenAI Codex generated the initial distance and SNR histogram control.
 using SDRSharp.FT8Decoder.Log;
 using System.Drawing.Drawing2D;
 

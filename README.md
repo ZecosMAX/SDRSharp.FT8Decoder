@@ -114,6 +114,12 @@ Logs, station settings, and the last heard grid for each sender live in `%LOCALA
 | Missing distances | Save your own grid. The sender also needs a reported or cached grid. |
 | The build cannot find SDRSharp assemblies | Pass the SDK root to `-SdrSharpSdkDir`. Verify that its `lib` directory contains the three DLLs listed above. |
 
+## AI usage disclosure
+
+OpenAI Codex helped write parts of the FT8 decoder and logging code. It also generated the initial implementation of the Statistics window, including the timeline, histograms, and log queries, as well as the offline test suite.
+
+The plugin and tests run locally without an AI model or service.
+
 ## License
 
 The plugin is distributed under the [MIT License](LICENSE). The FT8 parity check table is adapted from ft8_lib. Its attribution and license are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). SDR# and its plugin SDK are separate downloads with their own terms.
