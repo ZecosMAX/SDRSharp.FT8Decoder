@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a problem with installation, decoding, logging, or statistics.
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did the problem occur?
+      options:
+        - Build or installation
+        - FT8 decoding, timing, or signal levels
+        - Decoder panel or reception details
+        - Station settings, locators, or distances
+        - CSV logging
+        - Statistics or queries
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Describe the result you saw and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the exact steps, query, or UTC slot if relevant. For intermittent issues, describe how often it happens.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Plugin, SDR#, and Windows versions
+      description: Include the plugin version or commit and the SDR# executable you launched, if known.
+      placeholder: "FT8 Decoder 1.2.0, SDR# 1921 x86, SDRSharp.dotnet9.exe, Windows 11"
+  - type: textarea
+    id: reception
+    attributes:
+      label: Receiver settings or decoder comparison
+      description: For reception issues, include the receiver, dial frequency, mode, filter width, and IF sample rate. For a comparison, give both results for the same signal and UTC slot.
+      placeholder: "RTL-SDR, 7074 kHz USB, 3000 Hz filter, 40 kHz IF"
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Relevant log excerpt or screenshot
+      description: Share a short CSV sample, error message, or screenshot if useful. Remove personal callsigns, grid locators, and local paths you want to keep private.
