@@ -1,0 +1,46 @@
+# .NET and IDE output
+[Bb]in/
+[Oo]bj/
+artifacts/
+TestResults/
+*.binlog
+*.coverage
+*.coveragexml
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# Local build packages, test host and separately installed SDR# SDK
+/dist/
+/.cache/
+/sdrplugins/
+/sdrsharp-x86/
+/sdrsharp-x64/
+/lib/
+*.dll
+*.exe
+*.pdb
+*.zip
+*.bak
+*.staged
+
+# Local station data, logs and receiver recordings
+station.json
+heard-grids.json
+ft8-*.csv
+FT8-live-*
+*.log
+*.wav
+*.iq
+*.raw
+
+# Temporary and desktop files
+*.tmp
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\SDRSharp.FT8Decoder\Decoder\*.cs" Link="Decoder\%(Filename)%(Extension)" />
+    <Compile Include="..\SDRSharp.FT8Decoder\Log\*.cs" Link="Log\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

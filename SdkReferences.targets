@@ -1,0 +1,10 @@
+<Project>
+  <ItemGroup>
+    <Reference Include="SDRSharp.Common" HintPath="$(SdrSharpSdkDir)\lib\SDRSharp.Common.dll" Private="false" />
+    <Reference Include="SDRSharp.Radio" HintPath="$(SdrSharpSdkDir)\lib\SDRSharp.Radio.dll" Private="false" />
+    <Reference Include="SDRSharp.PanView" HintPath="$(SdrSharpSdkDir)\lib\SDRSharp.PanView.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckSdrSharpSdk" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(SdrSharpSdkDir)\lib\SDRSharp.Common.dll')" Text="Set SdrSharpSdkDir to the SDR# 1921 .NET 9 plugin SDK directory containing lib (see README)." />
+  </Target>
+</Project>
