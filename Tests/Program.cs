@@ -59,6 +59,30 @@ Require(!Ldpc.ValidCrc(checksum), "bad CRC");
 var codeword = tones.Where((_, i) => i % 36 >= 7)
     .SelectMany(t => new[] { 2, 1, 0 }.Select(shift => (byte)(("01325647".IndexOf(t) >> shift) & 1))).ToArray();
 Require(codeword.Length == 174 && Ldpc.ValidCrc(codeword), "independent tone vector");
+// Mix immediate convergence, a correctable bit and the invalid all-zero
+// word. Reuse the same decoder for a shorter batch with different lanes.
+var batch = new Ldpc();
+foreach (int count in new[] { 10, 3 })
+{
+    for (int i = 0; i < count; i++)
+    {
+        var channel = batch.Channel(i);
+        if ((i + count) % 3 == 0) channel.Clear();
+        else
+        {
+            for (int j = 0; j < codeword.Length; j++) channel[j] = codeword[j] == 0 ? 2 : -2;
+            if ((i + count) % 3 == 2) channel[51] *= -0.5f;
+        }
+    }
+    batch.Decode(count);
+    for (int i = 0; i < count; i++)
+    {
+        var bits = new byte[174];
+        bool decoded = batch.TryRead(i, bits);
+        Require((i + count) % 3 == 0 ? !decoded : decoded && bits.SequenceEqual(codeword),
+            $"independent LDPC attempt {i + 1} of {count}");
+    }
+}
 foreach (bool cq in new[] { false, true })
 {
     var likelihood = codeword.Select(b => b == 0 ? 2f : -2f).ToArray();
@@ -183,6 +207,16 @@ finally
 var silence = new Sample[Spectrum.SlotSamples];
 Require(decoder.Decode(silence, station.Callsign).Count == 0, "no false decode on silence");
 Require(decoder.Decode(SyntheticIf(Spectrum.SampleRate, -180), "").Count == 0, "no decode on noise");
+foreach (double hz in new[] { 50.0, 3950.0 })
+{
+    var edge = decoder.Decode(SyntheticIf(Spectrum.SampleRate, hz: hz), "").Single();
+    Require(edge.Message.Text == "CQ K1ABC FN31" && Math.Abs(edge.OffsetHz - hz) < 1,
+        $"search includes the {hz} Hz boundary bin");
+}
+// A reproducible case from --weak that requires the ordered CQ retry.
+var marginal = SyntheticIf(Spectrum.SampleRate, -22, seed: 29, start: 0.36);
+Require(decoder.Decode(marginal, "").Any(r => r.Message.Text == "CQ K1ABC FN31" &&
+    Math.Abs(r.DtSeconds + 0.14) < 0.03), "weak CQ and timing after ordered decoding");
 foreach (double delay in new[] { -0.2, 0.2 })
 {
     var signal = SyntheticIf(Spectrum.SampleRate, -14, start: 0.5 + delay);
@@ -232,16 +266,19 @@ if (args.Contains("--weak"))
     return;
 }
 
+var decodeTimes = new List<double>();
 foreach (string path in args)
 {
-    var clock = Stopwatch.StartNew();
     var (samples, rate) = LoadWave(path);
     int slots = 0;
     var slot = new SlotAssembler((utc, dial, data) =>
     {
         slots++;
+        long start = Stopwatch.GetTimestamp();
         var received = decoder.Decode(data, "RK9AX");
-        Console.WriteLine($"{Path.GetFileName(path)} {received.Count} decodes in {clock.ElapsedMilliseconds} ms");
+        double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        decodeTimes.Add(ms);
+        Console.WriteLine($"{Path.GetFileName(path)} {received.Count} decodes in {ms:F1} ms");
         if (Path.GetFileName(path) == "191111_110615.wav")
         {
             Require(received.Count >= 15, "busy reference WAV");
@@ -254,8 +291,16 @@ foreach (string path in args)
     Feed(samples, rate, slot);
     Require(slots == 1, "completed WAV");
 }
+if (decodeTimes.Count > 1)
+{
+    decodeTimes.Sort();
+    int n = decodeTimes.Count;
+    double median = (decodeTimes[(n - 1) / 2] + decodeTimes[n / 2]) / 2;
+    double p95 = decodeTimes[(int)Math.Ceiling(0.95 * n) - 1];
+    Console.WriteLine($"{n} slots, median decode {median:F1} ms, 95th percentile {p95:F1} ms");
+}
 
-static Sample[] SyntheticIf(int rate, int? snr = null, int seed = 123, double start = 0.5)
+static Sample[] SyntheticIf(int rate, int? snr = null, int seed = 123, double start = 0.5, double hz = 1357.25)
 {
     // Independent 79-tone test vector for CQ K1ABC FN31. Add noise and
     // deliberately flip one data tone to exercise LDPC error correction.
@@ -274,7 +319,7 @@ static Sample[] SyntheticIf(int rate, int? snr = null, int seed = 123, double st
         if (offset >= 0 && k < tones.Length)
         {
             int tone = (tones[k] - '0') ^ (k == 28 && snr == null ? 1 : 0);
-            phase += Math.Tau * (1357.25 + 6.25 * tone) / rate;
+            phase += Math.Tau * (hz + 6.25 * tone) / rate;
             magnitude = amplitude;
         }
         samples[i] = new(magnitude * (float)Math.Cos(phase) + Noise(),

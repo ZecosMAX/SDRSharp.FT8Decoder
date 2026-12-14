@@ -9,6 +9,7 @@ internal sealed partial class Ft8Decoder
     // per symbol. After carrier and timing correction neighbouring symbols
     // consequently share phase, even when their individual FFT peaks are weak.
     private readonly record struct Alignment(int Delay, int Drift, double Quality);
+    private const int PhaseMetrics = 5;
     private static readonly Complex[] Rotations = Enumerable.Range(0, 800)
         .Select(i => Complex.FromPolarCoordinates(1, Math.Tau * i / 800)).ToArray();
 
@@ -63,7 +64,7 @@ internal sealed partial class Ft8Decoder
 
     private static double Power(Complex v) => v.Real * v.Real + v.Imaginary * v.Imaginary;
 
-    private bool TryCoherent(Candidate p, Span<byte> bits, Span<float> llr)
+    private bool TryCoherent(Candidate p, Span<byte> bits)
     {
         var sync = Synchronize(p);
         if (sync.Quality < 11) return false;
@@ -99,39 +100,47 @@ internal sealed partial class Ft8Decoder
         // avoids enumerating 8^n paths as the integration window grows.
         Span<float> projections = stackalloc float[79 * 8];
         Span<float> maxima = stackalloc float[79];
-        Span<float> best = stackalloc float[58 * 8];
-        foreach (int radius in (ReadOnlySpan<int>)[1, 3])
+        Span<float> narrow = stackalloc float[58 * 8];
+        Span<float> wide = stackalloc float[58 * 8];
+        narrow.Fill(float.NegativeInfinity);
+        wide.Fill(float.NegativeInfinity);
+        for (int angle = 0; angle < 16; angle++)
         {
-            best.Fill(float.NegativeInfinity);
-            for (int angle = 0; angle < 16; angle++)
+            var axis = Rotate(angle * 50);
+            for (int s = 0; s < 79; s++)
             {
-                var axis = Rotate(angle * 50);
-                for (int s = 0; s < 79; s++)
+                float high = float.NegativeInfinity;
+                for (int k = 0; k < 8; k++)
                 {
-                    float high = float.NegativeInfinity;
-                    for (int k = 0; k < 8; k++)
-                    {
-                        var v = z[s * 8 + k];
-                        float score = (float)(v.Real * axis.Real + v.Imaginary * axis.Imaginary);
-                        projections[s * 8 + k] = score;
-                        high = Math.Max(score, high);
-                    }
-                    maxima[s] = s % 36 < 7 ? projections[s * 8 + Costas[s % 36]] : high;
+                    var v = z[s * 8 + k];
+                    float score = (float)(v.Real * axis.Real + v.Imaginary * axis.Imaginary);
+                    projections[s * 8 + k] = score;
+                    high = Math.Max(score, high);
                 }
-                for (int i = 0; i < 58; i++)
+                maxima[s] = s % 36 < 7 ? projections[s * 8 + Costas[s % 36]] : high;
+            }
+            // Both radii use the same projections and nearest neighbours.
+            for (int i = 0; i < 58; i++)
+            {
+                int s = i + (i < 29 ? 7 : 14);
+                float near = maxima[s - 1] + maxima[s + 1];
+                float full = near + (maxima[s - 2] + maxima[s + 2]) + (maxima[s - 3] + maxima[s + 3]);
+                for (int k = 0; k < 8; k++)
                 {
-                    int s = i + (i < 29 ? 7 : 14);
-                    float context = 0;
-                    for (int d = 1; d <= radius; d++) context += maxima[s - d] + maxima[s + d];
-                    for (int k = 0; k < 8; k++)
-                        best[i * 8 + k] = Math.Max(best[i * 8 + k], context + projections[s * 8 + Gray[k]]);
+                    float score = projections[s * 8 + Gray[k]];
+                    int j = i * 8 + k;
+                    narrow[j] = Math.Max(narrow[j], near + score);
+                    wide[j] = Math.Max(wide[j], full + score);
                 }
             }
-            if (TryScores(best, bits, llr, tryCq, sync.Quality >= 20)) return true;
         }
+        SetScores(0, narrow, tryCq);
+        SetScores(1, wide, tryCq);
 
         // For a stable carrier use the three synchronizers as phase anchors.
         // Resolve the possible cycle ambiguity with the LDPC and CRC checks.
+        int attempt = 2;
+        Span<float> best = narrow;
         foreach (int wraps in (ReadOnlySpan<int>)[0, -1, 1])
         {
             for (int i = 0; i < 58; i++)
@@ -147,19 +156,28 @@ internal sealed partial class Ft8Decoder
                     best[i * 8 + k] = (float)(v.Real * cos + v.Imaginary * sin);
                 }
             }
-            if (TryScores(best, bits, llr, tryCq, wraps == 0 && sync.Quality >= 18)) return true;
+            SetScores(attempt++, best, tryCq);
+        }
+
+        // Two integration radii, then three carrier phases. Read in the
+        // original priority order, trying the CQ prior after each metric.
+        _ldpc.Decode(tryCq ? PhaseMetrics * 2 : PhaseMetrics);
+        for (int i = 0; i < PhaseMetrics; i++)
+        {
+            bool deep = i < 2 ? sync.Quality >= 20 : i == 2 && sync.Quality >= 18;
+            if (_ldpc.TryRead(i, bits, deep) ||
+                (tryCq && _ldpc.TryRead(i + PhaseMetrics, bits, deep, cq: true))) return true;
         }
         return false;
     }
 
-    private static bool TryScores(ReadOnlySpan<float> scores, Span<byte> bits, Span<float> llr, bool tryCq, bool deep)
+    private void SetScores(int attempt, ReadOnlySpan<float> scores, bool tryCq)
     {
+        var llr = _ldpc.Channel(attempt);
         for (int i = 0; i < 58; i++) SoftBits(scores.Slice(i * 8, 8), llr.Slice(i * 3, 3));
-        Span<float> prior = stackalloc float[174];
+        if (!tryCq) return;
+        var prior = _ldpc.Channel(attempt + PhaseMetrics);
         llr.CopyTo(prior);
-        if (Ldpc.TryDecode(llr, bits)) return true;
-        if (deep && Ldpc.TryOrdered(prior, llr, bits, false)) return true;
-        if (!tryCq) return false;
         float max = 0;
         foreach (float x in prior) max = Math.Max(max, MathF.Abs(x));
         float sure = max * 4;
@@ -167,22 +185,16 @@ internal sealed partial class Ft8Decoder
         prior[26] = -sure;
         prior[74] = prior[75] = sure;
         prior[76] = -sure;
-        prior.CopyTo(llr);
-        if (Ldpc.TryDecode(llr, bits)) return true;
-        return deep && (Ldpc.TryOrdered(prior, llr, bits, true) || Ldpc.TryOrdered(prior, prior, bits, true));
     }
 
-    private static void SoftBits(ReadOnlySpan<float> values, Span<float> result)
+    private static void SoftBits(ReadOnlySpan<float> v, Span<float> result)
     {
-        for (int bit = 0; bit < 3; bit++)
-        {
-            float zero = float.MinValue, one = float.MinValue;
-            for (int j = 0; j < 8; j++)
-            {
-                if ((j & (4 >> bit)) == 0) zero = Math.Max(zero, values[j]);
-                else one = Math.Max(one, values[j]);
-            }
-            result[bit] = zero - one;
-        }
+        // The two high bits share the same four pairwise maxima.
+        float a = Math.Max(v[0], v[1]), b = Math.Max(v[2], v[3]);
+        float c = Math.Max(v[4], v[5]), d = Math.Max(v[6], v[7]);
+        result[0] = Math.Max(a, b) - Math.Max(c, d);
+        result[1] = Math.Max(a, c) - Math.Max(b, d);
+        result[2] = Math.Max(Math.Max(v[0], v[2]), Math.Max(v[4], v[6])) -
+                    Math.Max(Math.Max(v[1], v[3]), Math.Max(v[5], v[7]));
     }
 }

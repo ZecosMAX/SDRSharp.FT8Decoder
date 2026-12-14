@@ -1,8 +1,9 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace SDRSharp.FT8Decoder.Decoder;
 
-internal static partial class Ldpc
+internal sealed partial class Ldpc
 {
     // One 83-bit syndrome per position in the received word.
     private static readonly Lazy<UInt128[]> Columns = new(BuildColumns);
@@ -122,10 +123,17 @@ internal static partial class Ldpc
         return bits[..77].Contains((byte)1) && ValidCrc(bits) && ParityOk(bits);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float Cost(UInt128 mask, ReadOnlySpan<float> table)
     {
-        float total = 0;
-        for (int i = 0; i < 11; i++, mask >>= 8) total += table[i * 256 + (byte)mask];
-        return total;
+        // The correction has 83 bits. Avoid shifting a UInt128 for every
+        // lookup, particularly in the 32-bit SDR# process.
+        uint lo = (uint)mask, mid = (uint)(mask >> 32), hi = (uint)(mask >> 64);
+        return table[(byte)lo] + table[256 + (byte)(lo >> 8)] +
+               table[512 + (byte)(lo >> 16)] + table[768 + (byte)(lo >> 24)] +
+               table[1024 + (byte)mid] + table[1280 + (byte)(mid >> 8)] +
+               table[1536 + (byte)(mid >> 16)] + table[1792 + (byte)(mid >> 24)] +
+               table[2048 + (byte)hi] + table[2304 + (byte)(hi >> 8)] +
+               table[2560 + (byte)(hi >> 16)];
     }
 }

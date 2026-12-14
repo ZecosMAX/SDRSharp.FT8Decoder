@@ -4,11 +4,13 @@ A receive-only FT8 plugin for **SDR# 1.0.0.1921 on Windows**. It decodes the fil
 
 The decoder runs in a single .NET 9 DLL. It needs no audio loopback, external decoder, or network connection. All tuning and receiver settings stay in SDR#.
 
+**Version 1.2.1** reduces CPU use when decoding each 15-second slot.
+
 [Install](#install-or-upgrade) · [Build](#build-from-source) · [Explore the log](#explore-the-log) · [Troubleshooting](#troubleshooting) · [Reference](docs/reference.md)
 
 ![FT8 Decoder panel with the station fields, a highlighted reply to K1ABC, distance estimates, and the Statistics button](docs/screenshots/decoder.png)
 
-*Version 1.2.0 running in SDR# 1921 with sample data. The gold row shows a reply to the configured station.*
+*FT8 Decoder running in SDR# 1921 with sample data. The gold row shows a reply to the configured station.*
 
 ## Install or upgrade
 
@@ -77,6 +79,13 @@ dotnet run --project .\Tests\Tests.csproj -c Release
 The test project can run independently of SDR# and its SDK. It exercises decoding, timing, message parsing, grid persistence, CSV logging, and statistics. No radio is required.
 
 For an optional weak-signal experiment, run `dotnet run --project .\Tests\Tests.csproj -c Release -- --weak`. To replay a 15-second mono PCM WAV, replace `--weak` with the file path. The [ft8_lib recordings](https://github.com/kgoba/ft8_lib/tree/9fec6ca39886edbf96f4f5e71edc76da5074e871/test/wav) include `191111_110615.wav`, which triggers additional checks for known messages and frequencies.
+
+Pass several WAV paths to measure median and 95th-percentile decode times. The timer covers both search passes when the second pass runs. It excludes file loading, resampling, logging and display. For the 32-bit SDR# host, run the Release tests with 32-bit .NET after building the solution.
+
+```powershell
+$waves = (Get-ChildItem .\recordings -Filter *.wav -Recurse | Sort-Object FullName).FullName
+& "${env:ProgramFiles(x86)}\dotnet\dotnet.exe" .\Tests\bin\Release\net9.0-windows\Tests.dll @waves
+```
 
 ## Explore the log
 

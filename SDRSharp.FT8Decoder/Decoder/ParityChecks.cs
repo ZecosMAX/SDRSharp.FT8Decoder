@@ -2,7 +2,7 @@
 // Copyright (c) 2018 Kārlis Goba, MIT. See THIRD-PARTY-NOTICES.txt.
 namespace SDRSharp.FT8Decoder.Decoder;
 
-internal static partial class Ldpc
+internal sealed partial class Ldpc
 {
     private static readonly byte[][] Checks =
     [

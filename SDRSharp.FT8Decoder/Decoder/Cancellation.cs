@@ -11,6 +11,9 @@ internal sealed class Cancellation
     private readonly Sample[] _reference = new Sample[Length];
     private readonly Sample[] _integral = new Sample[Length + 1];
     private static readonly double[] Transition = MakeTransition();
+    private const double Step = Math.Tau / 2048;
+    private static readonly (double Sin, double Cos)[] Circle = Enumerable.Range(0, 2049)
+        .Select(i => Math.SinCos(i * Step)).ToArray();
 
     private static double[] MakeTransition()
     {
@@ -32,8 +35,15 @@ internal sealed class Cancellation
             double tone = a + (b - a) * Transition[(j + Symbol / 2) % Symbol];
             phase += Math.Tau * (hz + 6.25 * tone) / SampleRate;
             if (phase > Math.Tau) phase -= Math.Tau;
-            var (sin, cos) = Math.SinCos(phase);
-            _reference[j] = new((float)cos, (float)sin);
+
+            // Rotate the nearest tabulated point through at most pi/2048.
+            // The first omitted Taylor term is below 8e-17. Keep the phase
+            // accumulator independent of this approximation to avoid drift.
+            int index = (int)(phase * (1 / Step) + 0.5);
+            var (sin, cos) = Circle[index];
+            double x = phase - index * Step, x2 = x * x;
+            double s = x * (1 - x2 * (1.0 / 6)), c = 1 - x2 * (0.5 - x2 * (1.0 / 24));
+            _reference[j] = new((float)(cos * c - sin * s), (float)(sin * c + cos * s));
         }
     }
 

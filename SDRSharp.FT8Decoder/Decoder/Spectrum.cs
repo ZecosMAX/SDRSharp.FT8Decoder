@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace SDRSharp.FT8Decoder.Decoder;
 
@@ -18,8 +20,12 @@ internal sealed class Spectrum
     private const int Hop = Symbol / Oversample;
     internal const int Frames = (SlotSamples - Symbol) / Hop + 1;
 
-    private readonly Sample[] _fft = new Sample[Size];
-    private readonly Sample[] _roots = new Sample[Size / 2];
+    // Four consecutive bins per vector. Store the twiddles in the order
+    // each stage reads them so the butterfly needs no gathers or shuffles.
+    private readonly Vector128<float>[] _real = new Vector128<float>[Size / Oversample];
+    private readonly Vector128<float>[] _imag = new Vector128<float>[Size / Oversample];
+    private readonly Vector128<float>[] _cos = new Vector128<float>[Size / Oversample];
+    private readonly Vector128<float>[] _sin = new Vector128<float>[Size / Oversample];
     private readonly int[] _reversed = new int[Symbol];
     private readonly float[] _window = new float[Symbol];
     private readonly float[] _empty = new float[Bins];
@@ -36,10 +42,16 @@ internal sealed class Spectrum
             _rows[i] = new float[Bins];
             _phase[i] = new Sample[Bins];
         }
-        for (int i = 0; i < Size / 2; i++)
+        var cos = MemoryMarshal.Cast<Vector128<float>, float>(_cos);
+        var sin = MemoryMarshal.Cast<Vector128<float>, float>(_sin);
+        for (int half = Oversample; half < Size; half *= 2)
         {
-            double phase = -Math.Tau * i / Size;
-            _roots[i] = new((float)Math.Cos(phase), (float)Math.Sin(phase));
+            for (int j = 0; j < half; j++)
+            {
+                double phase = -Math.PI * j / half;
+                cos[half + j] = (float)Math.Cos(phase);
+                sin[half + j] = (float)Math.Sin(phase);
+            }
         }
 
         // Raised-cosine tapers suppress transitions without losing too much
@@ -47,7 +59,7 @@ internal sealed class Spectrum
         for (int i = 0; i < Symbol; i++)
         {
             int rev = 0;
-            for (int k = 0; k < BitOperations.Log2(Size); k++)
+            for (int k = 0; k < BitOperations.Log2(Symbol); k++)
                 rev = (rev << 1) | ((i >> k) & 1);
             _reversed[i] = rev;
             double x = Math.Min(i, Symbol - i) / (Symbol * 0.15);
@@ -61,42 +73,50 @@ internal sealed class Spectrum
     public void Analyze(ReadOnlySpan<Sample> samples)
     {
         if (samples.Length != SlotSamples) throw new ArgumentException("Expected 15 seconds of IF.");
+        var real = MemoryMarshal.Cast<Vector128<float>, float>(_real);
+        var imag = MemoryMarshal.Cast<Vector128<float>, float>(_imag);
         for (int t = 0; t < Frames; t++)
         {
-            Array.Clear(_fft);
+            // After bit reversal each input is followed by three padding
+            // zeros. The first two radix-2 stages just replicate that input.
             for (int k = 0; k < Symbol; k++)
             {
                 var s = samples[t * Hop + k];
-                _fft[_reversed[k]] = new(s.I * _window[k], s.Q * _window[k]);
+                int p = _reversed[k];
+                _real[p] = Vector128.Create(s.I * _window[k]);
+                _imag[p] = Vector128.Create(s.Q * _window[k]);
             }
             Transform();
-            Array.Copy(_fft, _phase[t], Bins);
+            var phase = _phase[t];
             var row = _rows[t];
             for (int k = 0; k < row.Length; k++)
             {
-                var x = _fft[k];
-                row[k] = MathF.Sqrt(x.I * x.I + x.Q * x.Q);
+                float i = real[k], q = imag[k];
+                phase[k] = new(i, q);
+                row[k] = MathF.Sqrt(i * i + q * q);
             }
         }
     }
 
     private void Transform()
     {
-        for (int half = 1; half < Size; half *= 2)
+        for (int half = 1; half < _real.Length; half *= 2)
         {
-            int stride = Size / (half * 2);
-            for (int start = 0; start < Size; start += half * 2)
+            for (int start = 0; start < _real.Length; start += half * 2)
             {
                 for (int j = 0; j < half; j++)
                 {
-                    var w = _roots[j * stride];
-                    int p = start + j;
-                    var a = _fft[p];
-                    var b = _fft[p + half];
-                    float re = w.I * b.I - w.Q * b.Q;
-                    float im = w.I * b.Q + w.Q * b.I;
-                    _fft[p] = new(a.I + re, a.Q + im);
-                    _fft[p + half] = new(a.I - re, a.Q - im);
+                    var cos = _cos[half + j];
+                    var sin = _sin[half + j];
+                    int p = start + j, q = p + half;
+                    var re = cos * _real[q] - sin * _imag[q];
+                    var im = cos * _imag[q] + sin * _real[q];
+                    var a = _real[p];
+                    var b = _imag[p];
+                    _real[p] = a + re;
+                    _imag[p] = b + im;
+                    _real[q] = a - re;
+                    _imag[q] = b - im;
                 }
             }
         }
