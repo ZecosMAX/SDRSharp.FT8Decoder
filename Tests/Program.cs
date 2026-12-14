@@ -120,6 +120,20 @@ var folder = Directory.CreateTempSubdirectory("Ft8Test-");
 try
 {
     var storage = new Storage(folder.FullName);
+    string config = Path.Combine(folder.FullName, "station.json");
+    Require(storage.Load(out bool needsSave).DecoderThreads == Environment.ProcessorCount && needsSave,
+        "first run defaults to all available processors");
+    File.WriteAllText(config, """{"Callsign":"k1abc","Qth":"fn31pr"}""");
+    Require(storage.Load(out needsSave) == station && needsSave, "upgrade old station settings without losing station");
+    storage.Save(station with { DecoderThreads = 1 });
+    Require(storage.Load(out needsSave) == (station with { DecoderThreads = 1 }) && !needsSave,
+        "single-thread setting survives restart");
+    storage.Save(station with { DecoderThreads = int.MaxValue });
+    Require(storage.Load(out needsSave) == station && needsSave, "cap settings from a larger machine");
+    storage.Save(station with { DecoderThreads = 0 });
+    Require(storage.Load(out needsSave).DecoderThreads == 1 && needsSave, "thread limit must be positive");
+    File.WriteAllText(config, """{"Callsign":"K1ABC","Qth":"FN31PR","DecoderThreads":"bad"}""");
+    Require(storage.Load(out needsSave) == station && needsSave, "invalid thread setting preserves station");
     storage.Save(station);
     log.Save(storage);
     var restarted = new LogBook();
@@ -136,7 +150,7 @@ try
         [new Reception(new Message("K1ABC DO9MKN JO42"), 889, -11, -70.8)], new Station("", "FN31PR")).Single();
     Require(original is { DistanceKm: 5959, Cached: false, Grid: "JO42" }, "distance in README example");
     Require(original.ForStation(new Station()).DistanceKm == null, "home grid missing");
-    Require(storage.Load() == station, "settings persistence");
+    Require(storage.Load(out needsSave) == station && !needsSave, "settings persistence");
     storage.Append([row]);
     storage.Append([reply]);
     var lines = File.ReadAllLines(Path.Combine(folder.FullName, "ft8-2026-01-01.csv"));
@@ -215,8 +229,14 @@ foreach (double hz in new[] { 50.0, 3950.0 })
 }
 // A reproducible case from --weak that requires the ordered CQ retry.
 var marginal = SyntheticIf(Spectrum.SampleRate, -22, seed: 29, start: 0.36);
-Require(decoder.Decode(marginal, "").Any(r => r.Message.Text == "CQ K1ABC FN31" &&
+var serial = decoder.Decode(marginal, "", 1);
+Require(serial.Any(r => r.Message.Text == "CQ K1ABC FN31" &&
     Math.Abs(r.DtSeconds + 0.14) < 0.03), "weak CQ and timing after ordered decoding");
+foreach (int threads in new[] { 2, Environment.ProcessorCount, 1 }.Distinct())
+{
+    Require(decoder.Decode(marginal, "", threads).SequenceEqual(serial), $"same weak signal at {threads} threads");
+    Require(decoder.Decode(silence, "", threads).Count == 0, "no stale results after changing thread count");
+}
 foreach (double delay in new[] { -0.2, 0.2 })
 {
     var signal = SyntheticIf(Spectrum.SampleRate, -14, start: 0.5 + delay);

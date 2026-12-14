@@ -4,6 +4,8 @@ namespace SDRSharp.FT8Decoder.Log;
 
 internal sealed record Station(string Callsign = "", string Qth = "")
 {
+    public int DecoderThreads { get; init; } = Environment.ProcessorCount;
+
     public static bool TryCreate(string? call, string? qth, out Station station, out string error)
     {
         call = (call ?? "").Trim().ToUpperInvariant();
@@ -75,13 +77,21 @@ internal sealed class Storage(string folder)
 
     public void SaveLocations(Dictionary<string, HeardGrid> locations) => WriteJson(_locations, locations);
 
-    public Station Load()
+    // Older station.json files only contain Callsign and Qth.
+    private sealed record SavedStation(string? Callsign, string? Qth, JsonElement DecoderThreads);
+
+    public Station Load(out bool needsSave)
     {
+        needsSave = true;
         if (!File.Exists(_settings)) return new();
-        var value = JsonSerializer.Deserialize<Station>(File.ReadAllText(_settings));
+        var value = JsonSerializer.Deserialize<SavedStation>(File.ReadAllText(_settings));
         if (value == null || !Station.TryCreate(value.Callsign, value.Qth, out var station, out _))
             throw new InvalidDataException("Invalid station settings.");
-        return station;
+        if (value.DecoderThreads.ValueKind != JsonValueKind.Number ||
+            !value.DecoderThreads.TryGetInt32(out int threads)) return station;
+        int limit = Math.Clamp(threads, 1, Environment.ProcessorCount);
+        needsSave = threads != limit;
+        return station with { DecoderThreads = limit };
     }
 
     public void Save(Station station) => WriteJson(_settings, station);

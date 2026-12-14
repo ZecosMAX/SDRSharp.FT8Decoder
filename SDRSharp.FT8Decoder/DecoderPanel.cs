@@ -15,7 +15,7 @@ internal sealed class DecoderPanel : UserControl
     private readonly CheckBox _enable = new() { Text = "Decode FT8", Checked = true };
     private readonly Label _callLabel = new() { Text = "Call", TextAlign = ContentAlignment.MiddleLeft };
     private readonly Label _gridLabel = new() { Text = "QTH", TextAlign = ContentAlignment.MiddleLeft };
-    private readonly Button _show, _save, _statistics;
+    private readonly Button _show, _save, _statistics, _settings;
     private readonly ReceptionList _recent;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 250 };
     private readonly ToolTip _tip = new();
@@ -51,9 +51,11 @@ internal sealed class DecoderPanel : UserControl
         _enable.CheckedChanged += (_, _) => { _listening = _enable.Checked; UpdateView(); };
         _show = Button("Log table", (_, _) => ShowTable());
         _statistics = Button("Statistics", (_, _) => ShowStatistics());
+        _settings = Button("Settings", (_, _) => ShowSettings());
         _save = Button("Save", (_, _) => Save());
-        Controls.AddRange([_enable, _status, _show, _statistics, _callLabel, _call, _gridLabel, _qth, _save, _feedback, _summary, _recent]);
+        Controls.AddRange([_enable, _status, _show, _statistics, _settings, _callLabel, _call, _gridLabel, _qth, _save, _feedback, _summary, _recent]);
         _tip.SetToolTip(_statistics, "Analyze saved FT8 logs");
+        _tip.SetToolTip(_settings, "Choose how many threads can decode a slot");
         foreach (var t in new[] { _call, _qth })
         {
             t.BackColor = control.ThemeEditorColor;
@@ -73,13 +75,8 @@ internal sealed class DecoderPanel : UserControl
         Feedback(null);
         _tip.SetToolTip(_summary, "Daily CSV logs in " + Storage.DefaultFolder);
         _tip.SetToolTip(_recent, "Δt is relative to the normal +0.50 s start. * marks a cached grid. Enter opens details.");
-        try
-        {
-            _processor.Station = _storage.Load();
-            _call.Text = _processor.Station.Callsign;
-            _qth.Text = _processor.Station.Qth;
-        }
-        catch (Exception ex) { Feedback("Station load failed. " + ex.Message); }
+        _call.Text = _processor.Station.Callsign;
+        _qth.Text = _processor.Station.Qth;
         _timer.Tick += (_, _) => UpdateView();
         _timer.Start();
         ResumeLayout(true);
@@ -93,18 +90,21 @@ internal sealed class DecoderPanel : UserControl
         int Unit(int n) => (int)Math.Round(n * Font.Height / 15.0);
         int margin = Unit(5), gap = Unit(6), w = ClientSize.Width - margin * 2;
         int line = Math.Max(_call.PreferredHeight + 4, Font.Height + Unit(10));
-        bool wide = w >= Unit(535);
-        bool narrow = w < Unit(411);
+        bool wide = w >= Unit(610);
+        bool narrow = w < Unit(486);
         int top = margin;
-        bool compact = w < Unit(268);
+        bool compact = w < Unit(343);
+        bool settingsBelow = w < Unit(270);
         _show.Text = compact ? "Log" : "Log table";
         _statistics.Text = compact ? "Stats" : "Statistics";
         int stats = Unit(compact ? 47 : 74);
         int log = Unit(compact ? 38 : 71);
-        int show = log + gap + stats;
+        int settings = Unit(69);
+        int show = log + gap + stats + (settingsBelow ? 0 : gap + settings);
         _enable.SetBounds(margin, top, Math.Max(1, Math.Min(w - show, Unit(102))), line);
         _show.SetBounds(margin + w - show, top, log, line);
-        _statistics.SetBounds(margin + w - stats, top, stats, line);
+        _statistics.SetBounds(_show.Right + gap, top, stats, line);
+        if (!settingsBelow) _settings.SetBounds(margin + w - settings, top, settings, line);
         int x = wide ? margin + Unit(108) : margin;
         if (!wide) top += line + 3;
         int available = margin + w - x - (wide ? show + gap : 0);
@@ -125,7 +125,13 @@ internal sealed class DecoderPanel : UserControl
         _save.SetBounds(x + input + gap, top, save, line);
         top += line + 2;
         int h = Font.Height + 4;
-        if (!wide && !narrow)
+        if (settingsBelow)
+        {
+            _status.SetBounds(margin, top, w - settings - gap, line);
+            _settings.SetBounds(margin + w - settings, top, settings, line);
+            top += line + 2;
+        }
+        else if (!wide && !narrow)
             _status.SetBounds(margin + Unit(106), margin, w - Unit(110) - show, line);
         else
         {
@@ -143,12 +149,18 @@ internal sealed class DecoderPanel : UserControl
 
     private Button Button(string label, EventHandler click)
     {
+        var b = CreateButton(_control, label);
+        b.Click += click;
+        return b;
+    }
+
+    internal static Button CreateButton(ISharpControl control, string label)
+    {
         var b = new Button
         {
-            Text = label, FlatStyle = FlatStyle.Flat, BackColor = _control.ThemeEditorColor, ForeColor = ForeColor
+            Text = label, FlatStyle = FlatStyle.Flat, BackColor = control.ThemeEditorColor, ForeColor = control.ThemeForeColor
         };
-        b.FlatAppearance.BorderColor = _control.ThemeIsDark ? Color.FromArgb(89, 99, 109) : Color.Silver;
-        b.Click += click;
+        b.FlatAppearance.BorderColor = control.ThemeIsDark ? Color.FromArgb(89, 99, 109) : Color.Silver;
         return b;
     }
 
@@ -168,18 +180,37 @@ internal sealed class DecoderPanel : UserControl
             Feedback(error);
             return;
         }
+        value = value with { DecoderThreads = _processor.Station.DecoderThreads };
+        if (!SaveSettings(value)) return;
+        _call.Text = value.Callsign;
+        _qth.Text = value.Qth;
+        _recent.ApplyStation(value);
+        _table?.Reload(_recent.Entries);
+        _save.Text = "Saved";
+    }
+
+    private void ShowSettings()
+    {
+        var station = _processor.Station;
+        using var dialog = new SettingsDialog(_control, station.DecoderThreads);
+        if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
+            SaveSettings(station with { DecoderThreads = dialog.DecoderThreads });
+    }
+
+    private bool SaveSettings(Station value)
+    {
         try
         {
             _storage.Save(value);
             _processor.Station = value;
-            _call.Text = value.Callsign;
-            _qth.Text = value.Qth;
-            _recent.ApplyStation(value);
-            _table?.Reload(_recent.Entries);
             Feedback(null);
-            _save.Text = "Saved";
+            return true;
         }
-        catch (Exception ex) { Feedback("Save failed. " + ex.Message); }
+        catch (Exception ex)
+        {
+            Feedback("Settings save failed. " + ex.Message);
+            return false;
+        }
     }
 
     private void UpdateSummary()

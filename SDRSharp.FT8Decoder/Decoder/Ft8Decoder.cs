@@ -1,4 +1,5 @@
 // OpenAI Codex helped implement FT8 signal detection and measurement.
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using static SDRSharp.FT8Decoder.Decoder.Spectrum;
@@ -13,7 +14,8 @@ internal sealed partial class Ft8Decoder
     private static ReadOnlySpan<byte> Costas => [3, 1, 4, 0, 6, 5, 2];
     private static ReadOnlySpan<byte> Gray => [0, 1, 3, 2, 5, 6, 4, 7];
     private readonly Spectrum _spectrum = new();
-    private readonly Ldpc _ldpc = new();
+    private readonly Ldpc _serial = new();
+    private readonly ConcurrentBag<Ldpc> _workers = new();
     private readonly NoiseProfile _noise = new();
     public int Bandwidth { get; set; } = 3000;
     private readonly Cancellation _cancellation = new();
@@ -23,31 +25,43 @@ internal sealed partial class Ft8Decoder
     private const int MaxPeaks = 150;
     private readonly List<Candidate> _peaks = new();
     private readonly List<Candidate> _selected = new(MaxPeaks);
+    private readonly Candidate?[] _matches = new Candidate?[MaxPeaks];
+    private readonly byte[] _words = new byte[MaxPeaks * 174];
+    private Span<byte> Word(int index) => _words.AsSpan(index * 174, 174);
 
-    public List<Reception> Decode(ReadOnlySpan<Sample> samples, string ownCall)
+    public List<Reception> Decode(ReadOnlySpan<Sample> samples, string ownCall, int? decoderThreads = null)
     {
+        int threads = Math.Clamp(decoderThreads ?? Environment.ProcessorCount, 1, Environment.ProcessorCount);
         _messages.Learn(ownCall);
         samples.CopyTo(_residual);
         // A callsign hash may resolve between passes. Deduplicate on the 77
         // payload bits so a newly resolved call cannot create a second row.
         var decoded = new Dictionary<UInt128, Reception>();
-        Search(samples, decoded, subtract: true);
-        if (decoded.Count > 0) Search(_residual, decoded, subtract: false);
+        Search(samples, decoded, threads, subtract: true);
+        if (decoded.Count > 0) Search(_residual, decoded, threads, subtract: false);
         return decoded.Values.OrderBy(r => r.OffsetHz).ToList();
     }
 
-    private void Search(ReadOnlySpan<Sample> samples, Dictionary<UInt128, Reception> results, bool subtract)
+    private void Search(ReadOnlySpan<Sample> samples, Dictionary<UInt128, Reception> results, int threads, bool subtract)
     {
         _spectrum.Analyze(samples);
         _noise.Fit(_spectrum, Bandwidth);
+        var peaks = FindPeaks();
+        bool parallel = threads > 1 && peaks.Count > 1;
+        if (parallel) DecodePeaks(peaks, threads);
+
+        // A stronger peak may suppress a nearby one or teach us a callsign
+        // hash. Commit in score order, including subtraction from the residual.
         Span<double> found = stackalloc double[MaxPeaks];
         int count = 0;
         Span<byte> tones = stackalloc byte[79];
-        Span<byte> bits = stackalloc byte[174];
-        foreach (var peak in FindPeaks())
+        for (int i = 0; i < peaks.Count; i++)
         {
+            var peak = peaks[i];
             if (AlreadyDecoded(found[..count], peak.Bin * BinHz)) continue;
-            if (!TryPeak(peak, bits, out var test)) continue;
+            var bits = Word(i);
+            var match = parallel ? _matches[i] : DecodePeak(peak, _serial, bits);
+            if (match is not { } test) continue;
             UInt128 payload = 0;
             foreach (byte value in bits[..77]) payload = (payload << 1) | value;
             var message = _messages.Unpack(bits);
@@ -62,6 +76,20 @@ internal sealed partial class Ft8Decoder
         }
     }
 
+    private void DecodePeaks(List<Candidate> peaks, int threads)
+    {
+        // The spectrum stays read-only until Parallel.For joins. Each worker
+        // has private LDPC scratch space and writes only its candidate's word.
+        Parallel.For(0, peaks.Count, new ParallelOptions { MaxDegreeOfParallelism = threads },
+            () => _workers.TryTake(out var worker) ? worker : new Ldpc(),
+            (i, _, worker) =>
+            {
+                _matches[i] = DecodePeak(peaks[i], worker, Word(i));
+                return worker;
+            },
+            _workers.Add);
+    }
+
     private static bool AlreadyDecoded(ReadOnlySpan<double> found, double frequency)
     {
         foreach (double hz in found)
@@ -69,21 +97,16 @@ internal sealed partial class Ft8Decoder
         return false;
     }
 
-    private bool TryPeak(Candidate peak, Span<byte> bits, out Candidate test)
+    private Candidate? DecodePeak(Candidate peak, Ldpc ldpc, Span<byte> bits)
     {
         int attempts = peak.Score > 1.4f ? 7 : 3;
         ReadOnlySpan<int> offsets = [0, 0, 0, -1, -1, 1, 1];
         for (int i = 0; i < attempts; i++)
-            Demap(peak with { Frame = peak.Frame + offsets[i] }, _ldpc.Channel(i), i < 3 ? i : i % 2);
-        _ldpc.Decode(attempts);
+            Demap(peak with { Frame = peak.Frame + offsets[i] }, ldpc.Channel(i), i < 3 ? i : i % 2);
+        ldpc.Decode(attempts);
         for (int i = 0; i < attempts; i++)
-        {
-            if (!_ldpc.TryRead(i, bits)) continue;
-            test = peak with { Frame = peak.Frame + offsets[i] };
-            return true;
-        }
-        test = peak;
-        return TryCoherent(peak, bits);
+            if (ldpc.TryRead(i, bits)) return peak with { Frame = peak.Frame + offsets[i] };
+        return TryCoherent(peak, ldpc, bits) ? peak : null;
     }
 
     private List<Candidate> FindPeaks()

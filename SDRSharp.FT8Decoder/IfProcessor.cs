@@ -36,6 +36,14 @@ internal sealed class IfProcessor : IIQProcessor, IDisposable
     public IfProcessor(Storage storage)
     {
         _storage = storage;
+        // SDR# can load the panel lazily. Initialize the saved limit when
+        // the plugin starts, even if the user never opens Settings.
+        try
+        {
+            _station = storage.Load(out bool needsSave);
+            if (needsSave) storage.Save(_station);
+        }
+        catch (Exception ex) { Publish(new(DateTime.UtcNow, [], "Settings initialization failed. " + ex.Message)); }
         try { _book.Load(storage); }
         catch (Exception ex) { Publish(new(DateTime.UtcNow, [], "Grid cache load failed. " + ex.Message)); }
         _worker = Task.Run(RunAsync);
@@ -137,7 +145,8 @@ internal sealed class IfProcessor : IIQProcessor, IDisposable
         Station home = Station;
         _decoder ??= new Ft8Decoder();
         _decoder.Bandwidth = Bandwidth;
-        var rows = _book.CreateRows(utc, dial, _decoder.Decode(samples, home.Callsign), home);
+        var signals = _decoder.Decode(samples, home.Callsign, home.DecoderThreads);
+        var rows = _book.CreateRows(utc, dial, signals, home);
         if (utc >= _nextCheckpoint && _book.Changed)
         {
             SaveGrids();

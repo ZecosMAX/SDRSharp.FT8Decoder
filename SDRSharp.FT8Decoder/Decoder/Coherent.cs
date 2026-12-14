@@ -64,7 +64,7 @@ internal sealed partial class Ft8Decoder
 
     private static double Power(Complex v) => v.Real * v.Real + v.Imaginary * v.Imaginary;
 
-    private bool TryCoherent(Candidate p, Span<byte> bits)
+    private bool TryCoherent(Candidate p, Ldpc ldpc, Span<byte> bits)
     {
         var sync = Synchronize(p);
         if (sync.Quality < 11) return false;
@@ -134,8 +134,8 @@ internal sealed partial class Ft8Decoder
                 }
             }
         }
-        SetScores(0, narrow, tryCq);
-        SetScores(1, wide, tryCq);
+        SetScores(ldpc, 0, narrow, tryCq);
+        SetScores(ldpc, 1, wide, tryCq);
 
         // For a stable carrier use the three synchronizers as phase anchors.
         // Resolve the possible cycle ambiguity with the LDPC and CRC checks.
@@ -156,27 +156,27 @@ internal sealed partial class Ft8Decoder
                     best[i * 8 + k] = (float)(v.Real * cos + v.Imaginary * sin);
                 }
             }
-            SetScores(attempt++, best, tryCq);
+            SetScores(ldpc, attempt++, best, tryCq);
         }
 
         // Two integration radii, then three carrier phases. Read in the
         // original priority order, trying the CQ prior after each metric.
-        _ldpc.Decode(tryCq ? PhaseMetrics * 2 : PhaseMetrics);
+        ldpc.Decode(tryCq ? PhaseMetrics * 2 : PhaseMetrics);
         for (int i = 0; i < PhaseMetrics; i++)
         {
             bool deep = i < 2 ? sync.Quality >= 20 : i == 2 && sync.Quality >= 18;
-            if (_ldpc.TryRead(i, bits, deep) ||
-                (tryCq && _ldpc.TryRead(i + PhaseMetrics, bits, deep, cq: true))) return true;
+            if (ldpc.TryRead(i, bits, deep) ||
+                (tryCq && ldpc.TryRead(i + PhaseMetrics, bits, deep, cq: true))) return true;
         }
         return false;
     }
 
-    private void SetScores(int attempt, ReadOnlySpan<float> scores, bool tryCq)
+    private static void SetScores(Ldpc ldpc, int attempt, ReadOnlySpan<float> scores, bool tryCq)
     {
-        var llr = _ldpc.Channel(attempt);
+        var llr = ldpc.Channel(attempt);
         for (int i = 0; i < 58; i++) SoftBits(scores.Slice(i * 8, 8), llr.Slice(i * 3, 3));
         if (!tryCq) return;
-        var prior = _ldpc.Channel(attempt + PhaseMetrics);
+        var prior = ldpc.Channel(attempt + PhaseMetrics);
         llr.CopyTo(prior);
         float max = 0;
         foreach (float x in prior) max = Math.Max(max, MathF.Abs(x));

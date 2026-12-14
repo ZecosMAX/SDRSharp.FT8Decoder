@@ -4,13 +4,13 @@ A receive-only FT8 plugin for **SDR# 1.0.0.1921 on Windows**. It decodes the fil
 
 The decoder runs in a single .NET 9 DLL. It needs no audio loopback, external decoder, or network connection. All tuning and receiver settings stay in SDR#.
 
-**Version 1.2.1** reduces CPU use when decoding each 15-second slot.
+**Version 1.2.2** adds parallel decoding. Open **Settings** to choose how many threads the decoder can use.
 
 [Install](#install-or-upgrade) · [Build](#build-from-source) · [Explore the log](#explore-the-log) · [Troubleshooting](#troubleshooting) · [Reference](docs/reference.md)
 
-![FT8 Decoder panel with the station fields, a highlighted reply to K1ABC, distance estimates, and the Statistics button](docs/screenshots/decoder.png)
+![FT8 Decoder panel with the station fields, a highlighted reply to K1ABC, distance estimates, Statistics and Settings](docs/screenshots/decoder.png)
 
-*FT8 Decoder running in SDR# 1921 with sample data. The gold row shows a reply to the configured station.*
+*FT8 Decoder panel with sample data. The gold row shows a reply to the configured station.*
 
 ## Install or upgrade
 
@@ -41,6 +41,14 @@ sdrsharp-x86/
 ![Reception details for K1ABC DO9MKN JO42 with sender, time shift, frequencies, signal levels, and distance](docs/screenshots/details.png)
 
 </details>
+
+### Adjust CPU use
+
+Open **Settings** on the FT8 panel to change **Decoder threads**. On first start the plugin saves the number of logical processors available to SDR# as the default. Choose a lower limit to reduce peak CPU use, or **1** to decode candidates sequentially. **Use default** restores the current processor count.
+
+Press **Save** to apply the limit to the next slot. **Cancel** leaves it unchanged. The setting persists across restarts and does not change the weak-signal search.
+
+![Decoder thread setting with the default for an example PC](docs/screenshots/settings.png)
 
 ## Build from source
 

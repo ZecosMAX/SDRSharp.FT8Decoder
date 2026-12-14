@@ -51,7 +51,7 @@ Searches ignore case. Separate conditions with spaces to require all of them. Us
 
 Data stays in `%LOCALAPPDATA%\SDRSharp\FT8Decoder`.
 
-- `station.json` holds your saved callsign and grid.
+- `station.json` holds your callsign, grid and `DecoderThreads` limit. On first start or when opening an older configuration, the plugin fills in a missing limit from `Environment.ProcessorCount`. Valid limits range from 1 to the number of logical processors available to SDR#. Open **Settings** to change it.
 - `heard-grids.json` stores the most recently reported grid and UTC timestamp for each identified sender. The decoder loads it at startup and saves changes periodically and at shutdown. A new report replaces the old grid. Entries have no automatic expiry, so a mobile station's cached location may be stale. RR73 and unresolved callsign hashes never create cache entries.
 - `ft8-yyyy-MM-dd.csv` holds the UTC day's receptions. When a previous release already wrote a different header that day, this release writes a separate `ft8-yyyy-MM-dd-v2.csv`. The plugin leaves the earlier file intact.
 
@@ -67,6 +67,8 @@ The CSV uses UTF-8 and a decimal point. If a write fails, the rows remain visibl
 | My call | Whether the message mentions your callsign, including as a component of a portable call. |
 
 ## Decoding and weak signals
+
+**Decoder threads** limits how many signal candidates the decoder processes concurrently. It reads the limit once per slot, so both search passes use the same value. Candidates share a read-only spectrum and use separate error-correction buffers. The decoder processes successful candidates in score order to preserve callsign resolution, duplicate handling and signal subtraction.
 
 The `ProcessorType.PostIF` hook copies I/Q frames into a bounded queue. A worker resamples to 12,800 complex samples/s and assembles UTC slots. It discards interrupted slots on receiver changes. Each pass searches approximately 50–3,950 Hz, scores the three Costas sequences and demaps the 8-GFSK symbols. For weak candidates, the decoder combines phase information from nearby symbols and retries error correction with ordered statistics. Every accepted result passes LDPC parity and CRC-14. A second search suppresses previously decoded signals on a private copy. Identical 77-bit payloads are logged once per slot, keeping the strongest copy.
 

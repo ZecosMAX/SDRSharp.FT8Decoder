@@ -19,7 +19,7 @@ try {
     # include named files so local logs and SDK assemblies never get bundled.
     $docs = @(
         'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'docs/reference.md',
-        'docs/screenshots/decoder.png', 'docs/screenshots/details.png',
+        'docs/screenshots/decoder.png', 'docs/screenshots/details.png', 'docs/screenshots/settings.png',
         'docs/screenshots/distance.png', 'docs/screenshots/snr.png', 'docs/screenshots/query.png'
     )
     New-Item -ItemType Directory -Force -Path (Join-Path $output 'docs\screenshots') | Out-Null
