@@ -87,7 +87,8 @@ internal static class LogQuery
     {
         const StringComparison ignoreCase = StringComparison.OrdinalIgnoreCase;
         int pos = term.IndexOfAny([':', '=', '!', '<', '>']);
-        if (pos == -1 || term.StartsWith('<') && term.EndsWith('>'))
+        // A quoted message may contain a bracketed callsign at any word boundary.
+        if (pos == -1 || term[pos] == '<' && (pos == 0 || term[pos - 1] == ' ') && term.IndexOf('>', pos) > pos)
             return r => r.Text.Contains(term, ignoreCase);
         string field = term[..pos].ToLowerInvariant();
         string op = term.Substring(pos, pos + 1 < term.Length && term[pos + 1] == '=' ? 2 : 1);
@@ -124,20 +125,22 @@ internal static class LogQuery
             if (!bool.TryParse(value, out bool mine)) throw new FormatException("Use mine:true or mine:false.");
             return r => (r.Mine == mine) != (op == "!=");
         }
+        bool Matches(string? x) => op == ":" && field != "type" ?
+            x?.Contains(value, ignoreCase) == true : string.Equals(x, value, ignoreCase);
+        if (field is "to" or "recipient")
+            return r => (Matches(r.Parsed.Recipient?.Trim('<', '>')) ||
+                         Matches(r.Parsed.Acknowledged?.Trim('<', '>'))) != (op == "!=");
         Func<LogEntry, string?> text = field switch
         {
             "message" or "msg" => r => r.Text,
             "from" or "sender" => r => r.Parsed.Sender?.Trim('<', '>'),
-            "to" or "recipient" => r => r.Parsed.Recipient?.Trim('<', '>'),
+            "target" => r => r.Parsed.Target,
             "grid" or "qth" => r => r.Grid,
             "source" => r => r.Grid == null ? "unknown" : r.Cached ? "cache" : "message",
             "type" => r => r.Parsed.Kind.ToString(),
             "report" => r => r.Parsed.Report,
             _ => throw new FormatException($"Unknown field “{field}”. Try from, to, grid, type, km or snr.")
         };
-        // RESP covers the two response types. RESP_END has the display label END.
-        bool Matches(string? x) => op == ":" && field != "type" ?
-            x?.Contains(value, ignoreCase) == true : string.Equals(x, value, ignoreCase);
         return r => (Matches(text(r)) || field == "type" && Matches(r.Parsed.Label)) != (op == "!=");
     }
 }

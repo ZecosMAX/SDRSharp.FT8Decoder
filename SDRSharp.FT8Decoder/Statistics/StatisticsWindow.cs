@@ -103,9 +103,10 @@ internal sealed class StatisticsWindow : Form
         _fields = MakeButton("Query help", () => MessageBox.Show(this,
             "Search raw messages by callsign or text. Put phrases in double quotes. " +
             "Use spaces to combine conditions. All conditions must match.\n\n" +
-            "Text fields    from, to, msg, type, grid, source, report\n" +
+            "Text fields    from, to, target, msg, type, grid, source, report\n" +
             "Use : for contains, = for exact match or != to exclude.\n" +
-            "Types include CALL, RESP, RESP_LOC, RESP_SNR, END and UNKW.\n\n" +
+            "Types include CALL, RESP, RESP_LOC, RESP_SNR, RESP_CONTEST, END, FOX and UNKW.\n" +
+            "Use target=DX for directed CQs. The to field matches either recipient of a FOX message.\n\n" +
             "Numbers    snr (dB), if (dBFS), km, dt (seconds), freq, local, dial (kHz)\n" +
             "Use =, !=, <, <=, > or >= with no spaces around the operator.\n\n" +
             "type:CALL km>=1500 snr<=-10\nfrom=DO9MKN grid:JO\n" +

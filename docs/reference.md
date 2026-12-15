@@ -7,17 +7,23 @@
 New slots appear at the top, ordered by frequency within each slot. The panel and **Log table** each retain the latest 1,000 decodes. Resize the panel to see more entries or fields. Each entry takes two lines.
 
 - The first line shows UTC slot time, signed time shift Δt, received SNR, IF level, RF frequency and local offset. On narrow panels the fields shorten or hide.
-- The second line shows the type, sender → recipient, exchange and distance to the sender. A star marks a cached location. A dash means either your own grid or the sender's grid is missing.
+- The second line shows the type, sender, exchange and distance to the sender. Replies show an arrow from sender to recipient. A directed CQ shows the audience after `CQ`. A star marks a cached location. A dash means either your own grid or the sender's grid is missing.
 
 Click **•••** on the right, double-click the entry or press Enter to open full details, including the selectable raw message, precise slot offset, callsigns, grid source and time heard. Double-clicking a row in **Log table** opens the same dialog.
 
 | Raw example | Display | CSV type | Meaning |
 | --- | --- | --- | --- |
-| `CQ DO9MKN JO42` | CALL | CALL | DO9MKN is calling. The locator is optional. Directed calls such as CQ DX are supported. |
+| `CQ DO9MKN JO42` | CALL | CALL | DO9MKN is calling. The locator is optional. |
+| `CQ DX DL8OH JO33` | CALL | CALL | DL8OH is calling DX from JO33. Details show DX under **CQ target**. The recipient stays empty. |
+| `<JO7KMB> IW1QNQ/QRP` | RESP | RESP | IW1QNQ/QRP replies to JO7KMB without a report or locator. The low-power suffix stays part of the call. |
 | `K1ABC DO9MKN JO42` | RESP | RESP_LOC | DO9MKN → K1ABC, location JO42. From FN31PR this is about 5,959 km. |
 | `K1ABC DO9MKN R-11` | RESP | RESP_SNR | DO9MKN → K1ABC, signal report −11 dB with acknowledgement. Plain signed reports are also recognized. |
-| `K1ABC DO9MKN RR73` | END | RESP_END | DO9MKN → K1ABC, end QSO. Both 73 and RR73 are recognized. |
+| `OK2CAT TA2PYZ RRR` | END | RESP_END | TA2PYZ acknowledges receipt of the report. The END group also includes RR73 and 73. |
+| `K1ABC RR73; W1AW <DL1ABC> +00` | FOX | DXPEDITION | One transmission from DL1ABC signs off with K1ABC and reports +00 to W1AW. |
+| `W1AW K1ABC R 1E VT` | RESP | RESP_CONTEST | A Field Day exchange. The decoder also recognizes RTTY Roundup and EU VHF exchanges. |
 | `TNX BOB 73` | UNKW | UNKW | Other successfully decoded text appears verbatim. |
+
+Statistics parses the raw message again when reading older files. The current labels and queries work on historical receptions without changing the CSVs. The [FT8 message formats](https://wsjt.sourceforge.io/FT4_FT8_QEX.pdf#page=1) and the [WSJT-X DXpedition guide](https://wsjt.sourceforge.io/FT8_DXpedition_Mode.pdf#page=10) explain the exchanges.
 
 Δt follows the [WSJT-X time convention](https://github.com/WSJTX/wsjtx/blob/master/lib/ft8_decode.f90#L187-L205). Zero means that the signal started 0.500 s after the 15-second UTC slot boundary. A signal starting 0.620 s after the boundary has Δt +0.120 s. Negative values indicate early starts. The PC clock and receiver buffering affect this measurement.
 
@@ -39,13 +45,17 @@ The window holds a snapshot so that the range stays fixed while you inspect it. 
 | --- | --- |
 | `type:CALL km>=1500 snr<=-10` | CQ messages from at least 1,500 km away with SNR at or below −10 dB |
 | `"CQ DX"` | Messages containing the phrase CQ DX |
+| `target=DX` | Calls directed to DX |
+| `from:IW1QNQ to=JO7KMB` | Replies from IW1QNQ, including the /QRP suffix, to JO7KMB |
+| `type:END report=RRR` | Acknowledgements of a received report |
+| `type:FOX to=K1ABC` | DXpedition messages addressing K1ABC for either a sign-off or a report |
 | `from=DO9MKN to=K1ABC` | Messages between the two stations in the given direction |
 | `snr>=-25 snr<-20 dial=3573` | Weak signals with a 3573 kHz dial frequency |
 | `type:RESP grid:JO source:cache` | Responses using a cached sender grid containing JO |
 | `mine:true` | Messages highlighted for your callsign when logged |
 | `km:unknown` | Messages without a recorded distance |
 
-Searches ignore case. Separate conditions with spaces to require all of them. Use a bare word or a quoted phrase to search the raw message. For text, `:` means contains, `=` means exact match and `!=` excludes an exact match. Text fields are `msg`, `from`, `to`, `grid`, `source` and `report`. The `type` field matches a complete display label or CSV type. Numeric fields are `km`, `snr` (dB), `dt` (seconds), `if` (dBFS), `freq`, `local` and `dial` (kHz). They support `=`, `!=`, `<`, `<=`, `>` and `>=`. Use no spaces around an operator.
+Searches ignore case. Separate conditions with spaces to require all of them. Use a bare word or a quoted phrase to search the raw message. For text, `:` means contains, `=` means exact match and `!=` excludes an exact match. Text fields are `msg`, `from`, `to`, `target`, `grid`, `source` and `report`. The `type` field matches a complete display label or CSV type. Numeric fields are `km`, `snr` (dB), `dt` (seconds), `if` (dBFS), `freq`, `local` and `dial` (kHz). They support `=`, `!=`, `<`, `<=`, `>` and `>=`. Use no spaces around an operator.
 
 ## Storage
 
@@ -60,7 +70,7 @@ The CSV uses UTF-8 and a decimal point. If a write fails, the rows remain visibl
 | CSV fields | Meaning |
 | --- | --- |
 | Time (UTC), DT (s), Slot offset (s) | UTC slot boundary, signed shift from normal start and measured onset relative to the boundary. |
-| Message, Type, Sender, Recipient, Report | Decoded text and structured exchange. Unresolved hashes appear as `<...>`. A leading apostrophe protects formula-like free text in spreadsheets. |
+| Message, Type, Sender, Recipient, Report | Decoded text and structured exchange. For FOX messages, Recipient holds the station receiving the signal report. The raw message also preserves the station receiving RR73. Unresolved hashes appear as `<...>`. A leading apostrophe protects formula-like free text in spreadsheets. |
 | Frequency (kHz), Local Frequency (kHz) | Estimated RF frequency of the lowest tone and its positive USB offset from the SDR# dial. A 1.234 kHz offset on 7074 kHz gives 7075.234 kHz. |
 | QTH, QTH source, Grid heard (UTC), My QTH, Distance (km) | Sender grid, its source (`message`, `cache` or empty), when it was heard, your grid and the great-circle distance between grid centers. Unknown values stay blank. |
 | SNR (dB), IF Level (dBFS) | Received SNR in a 2,500 Hz reference bandwidth and the power along the decoded tones relative to a unit-amplitude complex tone. IF level includes noise and depends on receiver gain and filtering. It is uncalibrated for antenna power. |

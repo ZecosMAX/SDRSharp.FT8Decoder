@@ -145,7 +145,8 @@ internal sealed class ReceptionList : DataGridView
         Color accent = r.Mine ? fg : r.Parsed.Kind switch
         {
             MessageKind.CALL => _call,
-            MessageKind.RESP_SNR or MessageKind.RESP_LOC => _reply,
+            MessageKind.RESP or MessageKind.RESP_SNR or MessageKind.RESP_LOC or
+                MessageKind.RESP_CONTEST or MessageKind.DXPEDITION => _reply,
             MessageKind.RESP_END => _end,
             _ => muted
         };

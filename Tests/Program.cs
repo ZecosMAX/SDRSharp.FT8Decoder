@@ -98,11 +98,52 @@ Require(sample is { Kind: MessageKind.RESP_LOC, Sender: "DO9MKN", Recipient: "EX
     && sample.Summary("") == "DO9MKN → EX7CQ   ·   Location JO42", "sender first in locator response");
 Require(ParsedMessage.Parse("CQ K1ABC") is { Kind: MessageKind.CALL, Sender: "K1ABC", Location: null }, "CQ with no locator");
 Require(ParsedMessage.Parse("CQ DX K1ABC FN31") is { Kind: MessageKind.CALL, Target: "DX", Location: "FN31" }, "targeted CQ");
+const string directed = "CQ DX DL8OH JO33";
+var dx = ParsedMessage.Parse(directed);
+Require(dx is { Kind: MessageKind.CALL, Sender: "DL8OH", Target: "DX", Recipient: null, Location: "JO33" } &&
+    dx.Summary(directed) == "DL8OH   ·   CQ DX   ·   Location JO33" &&
+    dx.Summary(directed, true) == "DL8OH CQ DX JO33", "CQ audience is separate from recipient in both layouts");
+Require(ParsedMessage.Parse("CQ JA EA8/K1ABC") is { Target: "JA", Sender: "EA8/K1ABC", Recipient: null } &&
+    ParsedMessage.Parse("CQ VK7 W1AW") is { Target: "VK7", Sender: "W1AW" } &&
+    ParsedMessage.Parse("CQ 269 K1ABC FN31") is { Target: "269", Sender: "K1ABC" }, "CQ target forms");
+Require(ParsedMessage.Parse("CQ CQ W1AW FN31") is { Kind: MessageKind.CALL, Target: null, Sender: "W1AW" },
+    "repeated CQ is a general call");
+const string qrp = "<JO7KMB> IW1QNQ/QRP";
+var lowPower = ParsedMessage.Parse(qrp);
+Require(lowPower is { Kind: MessageKind.RESP, Sender: "IW1QNQ/QRP", Recipient: "<JO7KMB>", Report: null, Location: null } &&
+    lowPower.Summary(qrp).Contains("Low power") && lowPower.Summary(qrp, true) == "IW1QNQ/QRP→<JO7KMB>",
+    "two calls with a low-power sender");
+Require(ParsedMessage.Parse("<...> EA8/K1ABC") is { Label: "RESP", Sender: "EA8/K1ABC", Recipient: "<...>" } &&
+    ParsedMessage.Parse("W1AW/P <K1ABC>") is { Label: "RESP", Sender: "<K1ABC>", Recipient: "W1AW/P" } &&
+    ParsedMessage.Parse("K1ABC AA81SW") is { Label: "RESP", Sender: "AA81SW" }, "blank exchanges and portable calls");
+foreach (string invalid in new[] { "TNX BOB 73", "W1AW THANKS", "CQ K1ABC//", "K1ABC FN31", "CQ DX JO33",
+    "<K1ABC W1AW", "W1AW K1ABC -7", "CQ 9A60CBM JN", "K1ABC RR73" })
+    Require(ParsedMessage.Parse(invalid) is { Kind: MessageKind.UNKW } unclassified &&
+        unclassified.Summary(invalid) == invalid, $"preserve unstructured message {invalid}");
+const string fox = "K1ABC RR73; W1AW <DL1ABC> +00";
+var dual = ParsedMessage.Parse(fox);
+Require(dual is { Label: "FOX", Sender: "<DL1ABC>", Acknowledged: "K1ABC", Recipient: "W1AW", Report: "+00" } &&
+    dual.Summary(fox).Contains("K1ABC RR73") && dual.Summary(fox).Contains("W1AW +00"), "both DXpedition recipients");
+Require(ParsedMessage.Parse("W1AW RR73; K1ABC <...> -12") is
+    { Kind: MessageKind.DXPEDITION, Sender: "<...>", Recipient: "K1ABC", Acknowledged: "W1AW" },
+    "unresolved Fox stays unresolved");
+Require(ParsedMessage.Parse(parser.Unpack(day)!.Text) is { Kind: MessageKind.CALL, Report: "6A EMA" } &&
+    ParsedMessage.Parse("W1AW K1ABC R 1E VT") is { Kind: MessageKind.RESP_CONTEST, Report: "R 1E VT" },
+    "Field Day exchanges");
+Require(ParsedMessage.Parse(parser.Unpack(roundup)!.Text) is { Kind: MessageKind.CALL, Report: "599 AL" } &&
+    ParsedMessage.Parse("TU; W1AW K1ABC R 539 0814") is
+        { Kind: MessageKind.RESP_CONTEST, Sender: "K1ABC", Recipient: "W1AW", Report: "R 539 0814" },
+    "Roundup reports stay separate from dB");
+Require(ParsedMessage.Parse(parser.Unpack(eu)!.Text) is
+    { Kind: MessageKind.RESP_CONTEST, Report: "R 570007 AA00AA", Location: "AA00AA" }, "VHF locator and serial");
+Require(ParsedMessage.Parse("W1AW K1ABC 7A [98]").Kind == MessageKind.UNKW &&
+    ParsedMessage.Parse("W1AW K1ABC 599 THANKS").Kind == MessageKind.UNKW, "invalid contest exchanges remain raw");
 foreach (string value in new[] { "R-11", "+08", "-02", "R+00" })
     Require(ParsedMessage.Parse("EX7CQ DO9MKN " + value) is { Kind: MessageKind.RESP_SNR, Label: "RESP" }, "SNR response");
-foreach (string close in new[] { "RR73", "73" })
-    Require(ParsedMessage.Parse("EX7CQ DO9MKN " + close) is { Kind: MessageKind.RESP_END, Label: "END", Location: null }, "end response");
-Require(ParsedMessage.Parse("TNX BOB 73").Label == "UNKW", "unknown free text");
+foreach (string close in new[] { "RRR", "RR73", "73" })
+    Require(ParsedMessage.Parse("OK2CAT TA2PYZ " + close) is
+        { Kind: MessageKind.RESP_END, Label: "END", Location: null, Sender: "TA2PYZ", Recipient: "OK2CAT" } end &&
+        end.Report == close && end.Summary("", true).EndsWith(close), "end response " + close);
 LogEntry Receive(int minutes, string message, string? grid = null) =>
     log.CreateRows(expectedTime.AddMinutes(minutes), 7074000,
         [new Reception(new Message(message, "W1AW", grid), 1234.1, -8, -56.2)], station).Single();
@@ -111,6 +152,23 @@ Require(row.Mine && !row.Cached && row.DistanceKm > 0, "my call and direct grid"
 var reply = Receive(1, "K1ABC W1AW RR73");
 Require(reply.Grid == "FN31" && reply.Cached && reply.DistanceKm == row.DistanceKm, "reuse sender grid");
 Require(Receive(31, "K1ABC W1AW 73").Grid == "FN31", "retain heard grids");
+var exchanges = new LogBook().CreateRows(expectedTime, 7074000,
+    new[] { directed, qrp, "OK2CAT TA2PYZ RRR", fox }.Select(m => new Reception(new Message(m), 1400, -10, -60)), station);
+Require(exchanges[0].ToCsv().Contains(",CALL,DL8OH,,,") && exchanges[1].ToCsv().Contains(",RESP,IW1QNQ/QRP,<JO7KMB>,,") &&
+    exchanges[2].ToCsv().Contains(",RESP_END,TA2PYZ,OK2CAT,RRR,") &&
+    exchanges[3].ToCsv().Contains(",DXPEDITION,<DL1ABC>,W1AW,+00,"), "structured CSV without changing the header");
+foreach (var entry in exchanges)
+{
+    string legacy = entry.ToCsv().Replace($",{entry.Parsed.Kind},{entry.Parsed.Sender},{entry.Parsed.Recipient},{entry.Parsed.Report},",
+        ",UNKW,,,,");
+    Require(Archive.TryParse(legacy, out var saved) && saved.Parsed == entry.Parsed && saved.Text == entry.Text,
+        "reclassify historical message " + entry.Text);
+}
+foreach (var (query, expected) in new (string, int)[] {
+    ("target=DX from=DL8OH type:call", 1), ("to=DX", 0), ("to=JO7KMB from=IW1QNQ/QRP type:RESP", 1),
+    ("\"<JO7KMB> IW1QNQ/QRP\"", 1), ("report=RRR type:end", 1), ("from=DL1ABC to=K1ABC type:fox", 1),
+    ("to=W1AW report=+00", 1), ("recipient!=K1ABC", 3), ("type:UNKW", 0) })
+    Require(exchanges.Count(LogQuery.Compile(query)) == expected, "exchange query " + query);
 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ru-RU");
 Require(row.ToCsv().Contains("2026-01-01T12:00:00Z,\"K1ABC W1AW FN31\",7075.234,1.234,FN31,"),
     "CSV invariant UTC, RF and local kHz");

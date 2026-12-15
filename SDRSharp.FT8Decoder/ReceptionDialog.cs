@@ -37,8 +37,16 @@ internal sealed class ReceptionDialog : Form
         Field("Type", row.Parsed.Kind.ToString());
         Field("Exchange", row.Parsed.Summary(row.Text));
         Field("Sender", row.Parsed.Sender ?? "Unknown");
-        Field("Recipient", row.Parsed.Recipient ?? row.Parsed.Target ?? "—");
-        Field("Report in message", row.Parsed.Kind == MessageKind.RESP_SNR ? row.Parsed.Report + " dB" : "—");
+        if (row.Parsed.Kind == MessageKind.CALL)
+            Field("CQ target", row.Parsed.Target ?? "General call");
+        else if (row.Parsed.Acknowledged != null)
+        {
+            Field("RR73 to", row.Parsed.Acknowledged);
+            Field("Report to", row.Parsed.Recipient!);
+        }
+        else Field("Recipient", row.Parsed.Recipient ?? "—");
+        Field("Report in message", row.Parsed.Kind is MessageKind.RESP_SNR or MessageKind.DXPEDITION
+            ? row.Parsed.Report + " dB" : "—");
         Field("Slot (UTC)", $"{row.Utc:yyyy-MM-dd HH:mm:ss}");
         Field("Time shift (Δt)", row.TimeShift + " s   ·   relative to normal start at +0.50 s");
         Field("From slot boundary", $"{row.SlotOffset:+0.000;-0.000;0.000} s");

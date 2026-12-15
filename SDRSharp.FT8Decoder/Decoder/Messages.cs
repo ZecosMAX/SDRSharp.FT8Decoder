@@ -26,6 +26,9 @@ internal sealed class Messages
         "NB NS QC ON MB SK AB BC NWT NF LB NU YT PEI DC").Split(' ');
     private readonly Dictionary<(int Width, int Value), string> _calls = new();
 
+    internal static bool IsSection(string value) => Sections.Contains(value);
+    internal static bool IsMultiplier(string value) => Multipliers.Contains(value);
+
     public void Learn(string call)
     {
         if (call.Length is < 3 or > 11 || !call.Any(char.IsAsciiDigit)) return;
